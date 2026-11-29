@@ -1,0 +1,62 @@
+@import 'tailwindcss';
+@import 'leaflet/dist/leaflet.css';
+
+@source '../../vendor/laravel/framework/src/Illuminate/Pagination/resources/views/*.blade.php';
+@source '../../storage/framework/views/*.php';
+@source '../js/**/*.{js,jsx}';
+
+@theme {
+    --font-sans: 'Instrument Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
+        'Segoe UI Symbol', 'Noto Color Emoji';
+    --font-display: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+
+    /* Public website */
+    --color-site-bg: #f4f6fb;
+    --color-site-ink: #1d2433;
+    --color-site-muted: #5b6475;
+    --color-site-line: #e4e8f0;
+    --color-brand: #1f6feb;
+    --color-brand-dark: #1553b8;
+    --color-brand-soft: #e8f0fe;
+}
+
+@layer components {
+    .site-card {
+        @apply rounded-2xl bg-white shadow-[0_1px_2px_rgba(16,24,40,0.04),0_8px_24px_-12px_rgba(16,24,40,0.12)] ring-1 ring-site-line;
+    }
+
+    .site-section-title {
+        @apply font-display text-2xl font-bold tracking-tight text-site-ink sm:text-[28px];
+    }
+
+    .site-select {
+        @apply rounded-xl border border-site-line bg-white py-2 pr-8 pl-3 text-sm font-medium text-site-ink shadow-sm focus:border-brand focus:ring-2 focus:ring-brand/20 focus:outline-none;
+    }
+}
+
+/* Leaflet AQI markers */
+.aqi-marker {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 9999px;
+    border: 2px solid rgba(255, 255, 255, 0.9);
+    color: #fff;
+    font: 700 12px/1 'Plus Jakarta Sans', system-ui, sans-serif;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+    transition: transform 0.15s ease;
+}
+
+.aqi-marker:hover,
+.aqi-marker.is-selected {
+    transform: scale(1.18);
+}
+
+.aqi-marker.is-selected {
+    outline: 3px solid rgba(31, 111, 235, 0.45);
+    outline-offset: 2px;
+}
+
+.leaflet-container {
+    font-family: 'Plus Jakarta Sans', system-ui, sans-serif;
+}

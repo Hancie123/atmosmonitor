@@ -1,0 +1,76 @@
+# AtmosMonitor — local / single-host stack
+#
+#   cp .env.docker.example .env.docker   # then set APP_KEY
+#   docker compose --env-file .env.docker up -d --build
+#
+# Services: app (nginx + php-fpm), scheduler (hourly sync + pruning), mysql.
+
+x-app-env: &app-env
+  APP_NAME: AtmosMonitor
+  APP_ENV: ${APP_ENV:-production}
+  APP_DEBUG: ${APP_DEBUG:-false}
+  APP_KEY: ${APP_KEY:?APP_KEY must be set (php artisan key:generate --show)}
+  APP_URL: ${APP_URL:-http://localhost:8080}
+  LOG_CHANNEL: stderr
+  LOG_LEVEL: ${LOG_LEVEL:-info}
+  DB_CONNECTION: mysql
+  DB_HOST: mysql
+  DB_PORT: 3306
+  DB_DATABASE: ${DB_DATABASE:-atmosmonitor}
+  DB_USERNAME: ${DB_USERNAME:-atmos}
+  DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set}
+  SESSION_DRIVER: database
+  CACHE_STORE: database
+  QUEUE_CONNECTION: database
+  INERTIA_SSR_ENABLED: "false"
+
+services:
+  app:
+    build:
+      context: .
+      target: runtime
+    image: ${IMAGE:-atmosmonitor:local}
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      RUN_MIGRATIONS: "true"
+    ports:
+      - "${APP_PORT:-8080}:8080"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  scheduler:
+    image: ${IMAGE:-atmosmonitor:local}
+    restart: unless-stopped
+    command: ["php", "artisan", "schedule:work"]
+    environment:
+      <<: *app-env
+    healthcheck:
+      disable: true
+    depends_on:
+      app:
+        condition: service_healthy
+
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE:-atmosmonitor}
+      MYSQL_USER: ${DB_USERNAME:-atmos}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?DB_ROOT_PASSWORD must be set}
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    volumes:
+      - mysql-data:/var/lib/mysql
+    ports:
+      - "${DB_FORWARD_PORT:-33060}:3306"
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+volumes:
+  mysql-data:
