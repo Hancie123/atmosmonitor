@@ -25,3 +25,8 @@ docker-compose*.yml
 Dockerfile
 *.md
 firmware
+
+# Other deployables live in their own images / tooling
+services
+infra
+loadtest

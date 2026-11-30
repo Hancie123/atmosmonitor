@@ -52,6 +52,9 @@ RUN install-php-extensions pdo_mysql intl zip opcache pcntl \
     && apk add --no-cache nginx supervisor curl tini \
     && rm -rf /var/cache/apk/*
 
+# CA bundle for TLS to Amazon RDS (MYSQL_ATTR_SSL_CA). Azure MySQL chains to the system roots.
+ADD --chmod=0644 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /etc/ssl/certs/rds-global-bundle.pem
+
 COPY docker/php/php.ini        /usr/local/etc/php/conf.d/zz-app.ini
 COPY docker/php/www.conf       /usr/local/etc/php-fpm.d/zz-www.conf
 COPY docker/nginx/nginx.conf   /etc/nginx/nginx.conf

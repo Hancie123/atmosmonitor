@@ -37,7 +37,7 @@ class DeviceTelemetryController extends Controller
     {
         $device = $request->device();
 
-        $accepted = $this->telemetry->ingest(
+        $result = $this->telemetry->ingest(
             $device,
             $request->measurements(),
             $request->ip(),
@@ -45,7 +45,7 @@ class DeviceTelemetryController extends Controller
         );
 
         return response()->json([
-            'accepted' => $accepted,
+            'accepted' => $result->accepted,
             ...$this->devicePayload($device),
         ], 202);
     }

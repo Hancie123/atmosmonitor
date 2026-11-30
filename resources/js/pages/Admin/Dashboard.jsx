@@ -3,7 +3,7 @@ import AqiBadge from '@/components/AqiBadge';
 import DeviceStatusBadge from '@/components/DeviceStatusBadge';
 import { formatNumber, formatRelative } from '@/lib/format';
 
-export default function Dashboard({ stats, locations, devices }) {
+export default function Dashboard({ stats, locations, devices, alerts, alertsEnabled }) {
     return (
         <>
             <Head title="Admin overview" />
@@ -65,7 +65,49 @@ export default function Dashboard({ stats, locations, devices }) {
                     )}
                 </Panel>
             </div>
+
+            {alertsEnabled && (
+                <div className="mt-6">
+                    <Panel title="Recent AQI alerts">
+                        <AlertList alerts={alerts} />
+                    </Panel>
+                </div>
+            )}
         </>
+    );
+}
+
+function AlertList({ alerts }) {
+    if (!alerts) {
+        return (
+            <div className="animate-pulse space-y-3 px-5 py-4">
+                <div className="h-4 w-3/4 rounded bg-slate-200" />
+                <div className="h-4 w-1/2 rounded bg-slate-200" />
+            </div>
+        );
+    }
+
+    if (alerts.length === 0) {
+        return <Empty text="No alerts. All sensors are within healthy limits (or the alerts service is unavailable)." />;
+    }
+
+    return (
+        <ul className="divide-y divide-slate-100">
+            {alerts.map((a) => (
+                <li key={a.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                    <span className="min-w-0">
+                        <span className="block truncate text-sm font-medium text-slate-900">{a.device_name}</span>
+                        <span className="block truncate text-xs text-slate-500">
+                            {a.location_name ?? 'Unassigned'} · {formatRelative(a.recorded_at)}
+                        </span>
+                    </span>
+                    <span className="flex items-center gap-3">
+                        <span className="text-lg font-semibold tabular-nums">{a.us_aqi}</span>
+                        <AqiBadge category={a.category} />
+                    </span>
+                </li>
+            ))}
+        </ul>
     );
 }
 
@@ -83,9 +125,11 @@ function Panel({ title, href, children }) {
         <section className="overflow-hidden rounded-xl bg-white shadow-sm ring-1 ring-slate-200">
             <div className="flex items-center justify-between border-b border-slate-100 px-5 py-3">
                 <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
-                <Link href={href} className="text-xs font-medium text-sky-700 hover:text-sky-600">
-                    Manage →
-                </Link>
+                {href && (
+                    <Link href={href} className="text-xs font-medium text-sky-700 hover:text-sky-600">
+                        Manage →
+                    </Link>
+                )}
             </div>
             {children}
         </section>

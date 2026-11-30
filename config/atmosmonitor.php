@@ -52,4 +52,25 @@ return [
 
     'device_rate_limit' => (int) env('ATMOS_DEVICE_RATE_LIMIT', 30),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Microservices
+    |--------------------------------------------------------------------------
+    |
+    | internal_token is the shared bearer secret that the ingestion and
+    | processor services present on /api/internal/v1. Leaving it empty
+    | disables the internal API.
+    |
+    | alerts.url points at the alerts service. Leaving it empty hides the
+    | alert feed on the admin dashboard.
+    |
+    */
+
+    'internal_token' => env('ATMOS_INTERNAL_TOKEN'),
+
+    'alerts' => [
+        'url' => env('ATMOS_ALERTS_URL'),
+        'timeout' => (float) env('ATMOS_ALERTS_TIMEOUT', 2),
+    ],
+
 ];

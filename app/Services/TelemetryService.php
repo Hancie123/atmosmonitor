@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Contracts\Repositories\DeviceRepositoryInterface;
 use App\Contracts\Repositories\SensorReadingRepositoryInterface;
+use App\DataTransferObjects\IngestedTelemetry;
 use App\DataTransferObjects\SensorMeasurement;
 use App\Models\Device;
 use App\Models\Location;
@@ -28,9 +29,8 @@ class TelemetryService
      * Persist a batch of measurements for a device and record the heartbeat.
      *
      * @param  list<SensorMeasurement>  $measurements
-     * @return int Number of measurements accepted.
      */
-    public function ingest(Device $device, array $measurements, ?string $ip = null, ?string $firmwareVersion = null): int
+    public function ingest(Device $device, array $measurements, ?string $ip = null, ?string $firmwareVersion = null): IngestedTelemetry
     {
         $rows = array_map(fn (SensorMeasurement $m) => [
             ...$m->metrics,
@@ -43,7 +43,7 @@ class TelemetryService
             $this->devices->recordHeartbeat($device, $ip, $firmwareVersion);
         });
 
-        return count($rows);
+        return IngestedTelemetry::fromRows($rows);
     }
 
     public function heartbeat(Device $device, ?string $ip = null, ?string $firmwareVersion = null): Device
