@@ -65,7 +65,7 @@ AtmosMonitor is split into separate repositories that build and deploy independe
 | **atmosmonitor** (this) | Laravel backend ("core"): JSON API, admin auth, devices, AQI sync. The Inertia pages are still served for the monolith baseline |
 | [atmosmonitor-frontend](https://github.com/Hancie123/atmosmonitor-frontend) | React SPA (React Router and TanStack Query) for the public site and admin panel, using the JSON API below |
 | [atmosmonitor-services](https://github.com/Hancie123/atmosmonitor-services) | NestJS microservices (ingestion, processor, alerts) and the nginx API gateway |
-| [atmosmonitor-infra](https://github.com/Hancie123/atmosmonitor-infra) | Terraform for Azure Container Apps and AWS ECS Fargate, deploy workflows, full-stack Docker Compose, k6 load tests |
+| [atmosmonitor-infra](https://github.com/Hancie123/atmosmonitor-infra) | Kubernetes manifests for Azure Kubernetes Service (AKS), deploy workflow, full-stack Docker Compose, k6 load tests |
 | [atmosmonitor-firmware](https://github.com/Hancie123/atmosmonitor-firmware) | ESP32 sensor-node firmware |
 
 In the cloud deployment, the gateway routes:
@@ -207,7 +207,7 @@ ESP32 nodes in production should use `https://<your-domain>/api/v1/telemetry` wi
 3. **Frontend:** Vite build of the Inertia pages.
 4. **Image:** `ghcr.io/<owner>/atmosmonitor`, built with Buildx and the GHA cache. It is pushed to GHCR on `main` and `v*` tags, followed by a report-only Trivy scan.
 
-The frontend and services repositories publish their own images. Deployments to Azure and AWS run from the [atmosmonitor-infra](https://github.com/Hancie123/atmosmonitor-infra) repository.
+The frontend and services repositories publish their own images. Deployments to Azure Kubernetes Service run from the [atmosmonitor-infra](https://github.com/Hancie123/atmosmonitor-infra) repository.
 
 ## Testing
 
