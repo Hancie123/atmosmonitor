@@ -1,1 +1,0 @@
-export const PROCESSOR_OPTIONS = Symbol('PROCESSOR_OPTIONS');

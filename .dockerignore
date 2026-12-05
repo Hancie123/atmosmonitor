@@ -1,10 +1,5 @@
-.git
-.github
-.idea
-.vscode
-.claude
-.env
-.env.*
+# VCS, CI, editor and local tool folders, and env files
+.*
 !.env.example
 node_modules
 vendor
@@ -24,9 +19,3 @@ phpunit.xml
 docker-compose*.yml
 Dockerfile
 *.md
-firmware
-
-# Other deployables live in their own images / tooling
-services
-infra
-loadtest

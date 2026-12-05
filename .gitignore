@@ -26,17 +26,6 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 .env.docker
-.env.microservices
-# Terraform
-*.tfstate
-*.tfstate.*
-.terraform/
-*.tfvars
-!*.tfvars.example
-crash.log
-# Load-test artefacts (contain device tokens)
-loadtest/devices.json
-loadtest/results/*
-!loadtest/results/.gitkeep
-.claude
 
+# Load-test device tokens (atmos:loadtest:devices)
+loadtest/

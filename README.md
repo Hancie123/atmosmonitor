@@ -2,9 +2,10 @@
 
 Air quality monitoring platform with three parts:
 
+- **JSON API** (`/api/v1`) for the separate React frontend, with Sanctum cookie sessions for admins.
 - **Public website** (`/`): live AQI map, station reports, pollutant breakdown, history and forecast charts, health guidance and the AQI scale.
 - **Admin system** (`/admin`, sign in at **`/admin/login`**): manage monitored locations and ESP32 sensor devices.
-- **Device API** (`/api/v1`): token-authenticated telemetry ingestion for ESP32 sensor nodes. Firmware is in [`firmware/esp32-atmosmonitor`](firmware/esp32-atmosmonitor).
+- **Device API** (`/api/v1`): token-authenticated telemetry ingestion for ESP32 sensor nodes. Firmware is in the [atmosmonitor-firmware](https://github.com/Hancie123/atmosmonitor-firmware) repository.
 
 | Layer | Technology |
 |---|---|
@@ -55,156 +56,45 @@ Air quality monitoring platform with three parts:
 
 ---
 
-## Microservice architecture (cloud deployment)
+## Project repositories
 
-The monolith above still runs as is (`docker-compose.yml`). For cloud deployment it is split with the **Strangler Fig** pattern: the Laravel app becomes the **core** service, and the device-traffic path is extracted into independently deployable, independently scaling NestJS services that communicate asynchronously through a message queue.
+AtmosMonitor is split into separate repositories that build and deploy independently:
 
-```
-                       ┌────────────────────────── public ──────────────────────────┐
-  Browser ────────────▶│  gateway (nginx on Azure/local, ALB rules on AWS)          │
-  ESP32 ─── HTTPS ────▶│    /api/v1/telemetry, /api/v1/device  → ingestion          │
-                       │    /api/internal/*                    → 404 (never public) │
-                       │    everything else                    → core               │
-                       └───────────┬───────────────────────────────────┬────────────┘
-                                   │                                   │
-                  ┌────────────────▼──────────┐   token lookup   ┌─────▼──────────────────────┐
-                  │ ingestion (NestJS)        │──── (cached, ───▶│ core (Laravel)             │
-                  │ validate, rate-limit,     │  circuit breaker)│ website · admin · devices  │
-                  │ enqueue, 202 Accepted     │                  │ locations · AQI · sync     │──▶ MySQL: atmosmonitor
-                  └────────────────┬──────────┘                  │ /api/internal/v1           │
-                                   │ telemetry.received          └─────▲──────────────┬───────┘
-                                   │ device.heartbeat                  │ persist      │ alert feed (deferred,
-                  ┌────────────────▼──────────┐   ┌────────────────────┴───┐          │ degrades gracefully)
-                  │ queue: telemetry (+ DLQ)  │──▶│ processor (NestJS)     │   ┌──────▼─────────────────┐
-                  └───────────────────────────┘   │ queue worker, scales   │   │ alerts (NestJS)        │
-                                                  │ on backlog             │   │ de-dup + cooldown,     │──▶ MySQL: alerts
-                                                  └────────────┬───────────┘   │ webhook notifications  │
-                                                               │               └──────▲─────────────────┘
-                                                               │ aqi.threshold_exceeded│
-                                                  ┌────────────▼───────────┐           │
-                                                  │ queue: alerts (+ DLQ)  │───────────┘
-                                                  └────────────────────────┘
-```
-
-| Service | Tech | Owns | Scales on |
-|---|---|---|---|
-| `gateway` | nginx (Azure, local) / ALB rules (AWS) | Routing, per-IP rate limit, correlation IDs | HTTP |
-| `core` | Laravel 13 (this app) | Users, locations, devices, readings (`atmosmonitor` DB) | HTTP / CPU |
-| `ingestion` | NestJS 12 ([services/src/ingestion](services/src/ingestion)) | Nothing (stateless edge) | Requests |
-| `processor` | NestJS 12 ([services/src/processor](services/src/processor)) | Nothing (queue worker) | **Queue length** (KEDA / CloudWatch) |
-| `alerts` | NestJS 12 ([services/src/alerts](services/src/alerts)) | Alert history (`alerts` DB) | HTTP |
-
-**Patterns used, and where to find them:**
-
-| Pattern | Implementation |
+| Repository | Purpose |
 |---|---|
-| API gateway | [services/gateway/default.conf.template](services/gateway/default.conf.template), [infra/terraform/aws/alb.tf](infra/terraform/aws/alb.tf) |
-| Queue-based load levelling / async messaging | ingestion → `telemetry` queue → processor ([telemetry.controller.ts](services/src/ingestion/telemetry.controller.ts), [telemetry.consumer.ts](services/src/processor/telemetry.consumer.ts)) |
-| Ports & adapters (cloud portability) | One `MessageBroker` interface with RabbitMQ / Azure Service Bus / SQS / in-memory drivers ([services/src/messaging](services/src/messaging)), chosen by `BROKER_DRIVER` |
-| At-least-once delivery + idempotent consumers | Core upserts on `(device_id, recorded_at)`; alerts uses `INSERT IGNORE` on `(device_uuid, recorded_at)`; timestamps are fixed at the edge |
-| Retry with backoff + dead-letter queue | `PermanentFailure` → DLQ immediately; other errors → exponential backoff, DLQ after 5 deliveries |
-| Circuit breaker + cache + stale-if-error | [device-authenticator.ts](services/src/ingestion/device-authenticator.ts) around core's token lookup |
-| Graceful degradation | The admin dashboard's alert feed is an Inertia deferred prop with a timeout ([AlertFeedService.php](app/Services/AlertFeedService.php)) |
-| Database per service | `atmosmonitor` (core) and `alerts` (alerts service) schemas |
-| Versioned message contracts | [services/src/messaging/contracts.ts](services/src/messaging/contracts.ts) |
-| Correlation IDs | `X-Request-ID` flows gateway → ingestion → message envelope → processor → core / alerts, in JSON logs |
-| Health probes | `/health` (liveness) and `/health/ready` (dependencies) on every NestJS service |
-| Cloud-native scheduling | Container Apps Jobs (Azure), EventBridge Scheduler → Fargate tasks (AWS); migrations run as a release job |
-| Passwordless cloud auth | Azure managed identity per service with queue-scoped RBAC; an AWS IAM task role per service |
+| **atmosmonitor** (this) | Laravel backend ("core"): JSON API, admin auth, devices, AQI sync. The Inertia pages are still served for the monolith baseline |
+| [atmosmonitor-frontend](https://github.com/Hancie123/atmosmonitor-frontend) | React SPA (React Router and TanStack Query) for the public site and admin panel, using the JSON API below |
+| [atmosmonitor-services](https://github.com/Hancie123/atmosmonitor-services) | NestJS microservices (ingestion, processor, alerts) and the nginx API gateway |
+| [atmosmonitor-infra](https://github.com/Hancie123/atmosmonitor-infra) | Terraform for Azure Container Apps and AWS ECS Fargate, deploy workflows, full-stack Docker Compose, k6 load tests |
+| [atmosmonitor-firmware](https://github.com/Hancie123/atmosmonitor-firmware) | ESP32 sensor-node firmware |
 
-The **device contract is unchanged**: ESP32 firmware calls the same `/api/v1/telemetry` and gets the same JSON. The only difference is that `accepted` now means "queued" (HTTP 202).
+In the cloud deployment, the gateway routes:
+- `/api/*`, `/sanctum/*`, `/up` and `/health` to this backend;
+- the device API (`/api/v1/telemetry`, `/api/v1/device`) to the ingestion service;
+- everything else to the React SPA.
 
-### Run the microservice stack locally
+Because the SPA and the API share one origin, admin sign-in uses Sanctum's cookie session, with no tokens in browser storage.
 
-```bash
-cp .env.microservices.example .env.microservices   # fill APP_KEY, passwords, ATMOS_INTERNAL_TOKEN
-make ms-up                                          # gateway on http://localhost:8080, RabbitMQ UI on :15672
-make ms-admin EMAIL=you@example.com                 # first admin account
-make ms-scale N=3                                   # three processor replicas competing on one queue
-```
+### SPA JSON API (`/api/v1`)
 
-### Microservice tests
-
-```bash
-cd services && npm ci && npm test       # Vitest: unit tests + ingestion HTTP e2e (in-memory broker)
-```
-
-### Load testing (k6)
-
-```bash
-php artisan atmos:loadtest:devices 200                                  # writes loadtest/devices.json (git-ignored)
-k6 run -e BASE_URL=http://localhost:8080 -e PEAK_RPS=200 loadtest/k6/telemetry.js
-```
-
-Run the same test against the monolith (`docker-compose.yml`), the Azure deployment and the AWS deployment. Compare p95 latency, throughput, queue depth, time-to-drain and replica counts.
-
----
-
-## Deploying to Azure (Container Apps)
-
-[infra/terraform/azure](infra/terraform/azure) creates:
-- a VNet and a Container Apps environment (Consumption plan);
-- the apps: `gateway` (public HTTPS), `core`, `ingestion` and `alerts` (internal), and `processor` (no ingress, **KEDA scale-to-zero on queue length**);
-- Container Apps Jobs: `migrate`, hourly `sync` and daily `prune`;
-- Service Bus (Basic) with `telemetry` and `alerts` queues and built-in DLQs;
-- a user-assigned managed identity per service, with queue-scoped roles;
-- MySQL Flexible Server (B1ms) on a private subnet, with two databases;
-- a Log Analytics workspace.
-
-```bash
-az login
-cd infra/terraform/azure
-cp terraform.tfvars.example terraform.tfvars      # subscription_id, image_registry = ghcr.io/<you>
-rm backend.tf                                      # local state for a first try (keep it for CI)
-terraform init && terraform apply
-$(terraform output -raw migrate_command)           # run migrations
-terraform output create_admin_command              # then run the printed command
-```
-
-## Deploying to AWS (ECS Fargate)
-
-[infra/terraform/aws](infra/terraform/aws) creates:
-- a VPC across 2 AZs;
-- an ALB with path routing (the AWS API gateway);
-- an ECS cluster running `core`, `ingestion`, `processor` and `alerts`, connected by **Service Connect**;
-- SQS queues with redrive DLQs;
-- RDS MySQL 8.4 (`db.t4g.micro`, TLS enforced, private subnets);
-- Secrets Manager and a per-service IAM task role;
-- autoscaling: ALB requests for ingestion, CPU for core, **SQS backlog step scaling** for processor;
-- DLQ alarms;
-- EventBridge Scheduler jobs for `sync` and `prune`.
-
-```bash
-aws configure            # or: aws sso login
-cd infra/terraform/aws
-cp terraform.tfvars.example terraform.tfvars      # image_registry = ghcr.io/<you>
-rm backend.tf                                      # local state for a first try (keep it for CI)
-terraform init && terraform apply
-eval "$(terraform output -raw migrate_command)"    # run migrations as a one-off task
-```
-
-### CI/CD to both clouds
-
-1. Push to `main`. `ci.yml` tests everything, validates both Terraform stacks, and pushes five images to GHCR: `atmosmonitor`, `atmos-gateway`, `atmos-ingestion`, `atmos-processor` and `atmos-alerts`. Make the packages public, or set the `REGISTRY_TOKEN` secret.
-2. From the Actions tab, run **Deploy (Azure Container Apps)** or **Deploy (AWS ECS Fargate)** with an image tag. Both log in with **OIDC** (no stored cloud keys), run `terraform apply`, run migrations as a release step, then smoke-test `/health`.
-   - Azure secrets: `AZURE_CLIENT_ID`, `AZURE_TENANT_ID`, `AZURE_SUBSCRIPTION_ID`, `TFSTATE_RESOURCE_GROUP` and `TFSTATE_STORAGE_ACCOUNT`. The client ID belongs to an app registration with a federated credential for this repo and the Owner role, or Contributor plus User Access Administrator.
-   - AWS secrets: `AWS_DEPLOY_ROLE_ARN` (an IAM role trusting `token.actions.githubusercontent.com`) and `TFSTATE_BUCKET`, plus the repository variable `AWS_REGION`.
-3. Tear down with the same workflow and `action: destroy`. **Destroy coursework environments when you are not using them.**
-
-### Cost / security trade-offs (for the report)
-
-| Decision | Why | Production alternative |
+| Area | Endpoints | Auth |
 |---|---|---|
-| AWS tasks in public subnets with public IPs (no NAT) | Saves about $32/month per NAT gateway. Security groups only admit the ALB and peer services | Private subnets + NAT gateway or VPC endpoints |
-| Both services use the DB admin login in the cloud | Terraform can't create MySQL users on a private server without a network path | Per-service least-privilege users (done locally in `docker/mysql/init`) |
-| Shared DB server, separate schemas | One managed server instead of two | A server per service |
-| Shared internal bearer token | Simple, rotatable service-to-service auth | mTLS, or workload-identity tokens |
-| Per-replica in-memory rate limiter | No Redis dependency | Redis-backed limiter |
-| Service Bus Basic; KEDA uses a SAS rule | Cheapest tier; KEDA needs the queue's runtime properties | Standard tier + workload-identity KEDA auth |
+| Public site | `GET site/overview?station=`, `site/weather`, `site/stations`, `site/locations/{id}`, `site/locations/{id}/forecast`, `site/locations/{id}/weather` | none |
+| Session | `POST auth/login`, `POST auth/logout`, `GET auth/user` | Sanctum cookie (call `GET /sanctum/csrf-cookie` first) |
+| Admin | `GET admin/dashboard`, `admin/alerts`; `admin/locations` (index, `search`, store, show, `refresh`, `favorite`, destroy); `admin/devices` (index, store, show, update, `rotate-token`, `revoke`, destroy) | Sanctum cookie |
 
-Rough idle cost is an estimate only; check the pricing calculators.
-- **Azure:** about $15–25/month (MySQL B1ms, plus gateway, core, ingestion and alerts at a minimum of 1 replica; the processor scales to 0).
-- **AWS:** about $45–60/month (ALB, 4 Fargate tasks and RDS). On new accounts, RDS and part of the ALB fall in the 12-month free tier.
+Device tokens appear only in the response to `POST admin/devices` and `POST admin/devices/{uuid}/rotate-token`, sent with `Cache-Control: no-store`.
+
+Set `SANCTUM_STATEFUL_DOMAINS` to the origins the SPA is served from, such as `localhost:5173` for the Vite dev server. `APP_URL`'s host is always included.
+
+### Internal service API (`/api/internal/v1`)
+
+The ingestion and processor services call the internal API with the shared `ATMOS_INTERNAL_TOKEN`:
+- `POST devices/authenticate`;
+- `POST devices/{uuid}/heartbeat`;
+- `POST devices/{uuid}/telemetry`.
+
+The gateway never exposes these routes publicly. Set `ATMOS_ALERTS_URL` to show the alerts service's feed on the admin dashboard. When the alerts service is unavailable, the feed falls back to an empty list.
 
 ---
 
@@ -245,7 +135,7 @@ php artisan atmos:admin ops@example.com --name="Ops"   # prompts for a password 
 ## ESP32 sensor nodes
 
 1. Admin → **Devices** → *Register a device* (or use `atmos:device:create`). Copy the token, which is shown once and stored only as a hash.
-2. Configure and flash the firmware: see [`firmware/esp32-atmosmonitor/README.md`](firmware/esp32-atmosmonitor/README.md).
+2. Configure and flash the firmware: see the [atmosmonitor-firmware](https://github.com/Hancie123/atmosmonitor-firmware) repository.
 3. Readings appear on the location's public page and in Admin → Devices. A device is shown as *offline* after 10 minutes of silence.
 
 **API**
@@ -314,22 +204,22 @@ ESP32 nodes in production should use `https://<your-domain>/api/v1/telemetry` wi
 
 1. **Lint:** Pint.
 2. **Tests:** PHPUnit against MySQL 8.4.
-3. **Frontend:** Vite build.
-4. **Microservices:** NestJS type-check, Vitest and build.
-5. **Terraform:** `fmt`, `init` and `validate` for Azure and AWS.
-6. **Images:** a matrix of five images (core, gateway, ingestion, processor, alerts) built with Buildx and the GHA cache. Images are pushed to GHCR on `main` and `v*` tags, followed by a report-only Trivy scan.
+3. **Frontend:** Vite build of the Inertia pages.
+4. **Image:** `ghcr.io/<owner>/atmosmonitor`, built with Buildx and the GHA cache. It is pushed to GHCR on `main` and `v*` tags, followed by a report-only Trivy scan.
 
-Deployments are manual workflows, `deploy-azure.yml` and `deploy-aws.yml`. See [CI/CD to both clouds](#cicd-to-both-clouds).
+The frontend and services repositories publish their own images. Deployments to Azure and AWS run from the [atmosmonitor-infra](https://github.com/Hancie123/atmosmonitor-infra) repository.
 
 ## Testing
 
-`php artisan test` runs the PHPUnit suite, and `cd services && npm test` runs the NestJS suite. All upstream HTTP is faked with `Http::fake` and `Http::preventStrayRequests`. The suite covers:
+`php artisan test` runs the PHPUnit suite. All upstream HTTP is faked with `Http::fake` and `Http::preventStrayRequests`. The suite covers:
 - AQI breakpoints and the EPA calculator.
 - Provider mapping and failures.
 - Admin authentication, including rate limiting and redirects.
 - Location and device management, including token rotation and revocation.
 - The telemetry API: authentication, validation, batching, idempotency and rate limits.
 - The public pages, health probes, the sync command and data pruning.
+- The SPA JSON API: public endpoints, Sanctum login and logout, and admin location and device actions.
+- The internal service API used by the microservices.
 
 ## Attribution
 

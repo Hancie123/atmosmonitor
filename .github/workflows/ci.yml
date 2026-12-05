@@ -92,74 +92,13 @@ jobs:
       - run: npm ci
       - run: npm run build
 
-  services:
-    name: Microservices (NestJS)
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: services
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: npm
-          cache-dependency-path: services/package-lock.json
-      - run: npm ci
-      - name: Type-check
-        run: npm run typecheck
-      - name: Unit + e2e tests
-        run: npm test
-      - name: Build
-        run: npm run build
-
-  terraform:
-    name: Terraform (${{ matrix.cloud }})
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        cloud: [azure, aws]
-    defaults:
-      run:
-        working-directory: infra/terraform/${{ matrix.cloud }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false -input=false
-      - run: terraform validate
-
   docker:
-    name: Image (${{ matrix.image }})
-    needs: [lint, test, frontend, services]
+    name: Image (atmosmonitor)
+    needs: [lint, test, frontend]
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - image: atmosmonitor
-            context: .
-            target: runtime
-            service: ""
-          - image: atmos-gateway
-            context: services/gateway
-            target: ""
-            service: ""
-          - image: atmos-ingestion
-            context: services
-            target: runtime
-            service: ingestion
-          - image: atmos-processor
-            context: services
-            target: runtime
-            service: processor
-          - image: atmos-alerts
-            context: services
-            target: runtime
-            service: alerts
     env:
       PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
@@ -170,7 +109,7 @@ jobs:
         id: meta
         uses: docker/metadata-action@v5
         with:
-          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          images: ghcr.io/${{ github.repository_owner }}/atmosmonitor
           tags: |
             type=sha,prefix=sha-
             type=ref,event=branch
@@ -188,16 +127,14 @@ jobs:
       - name: Build (and push on main/tags)
         uses: docker/build-push-action@v6
         with:
-          context: ${{ matrix.context }}
-          target: ${{ matrix.target }}
-          build-args: |
-            SERVICE=${{ matrix.service }}
+          context: .
+          target: runtime
           load: ${{ env.PUSH != 'true' }}
           push: ${{ env.PUSH == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
+          cache-from: type=gha,scope=atmosmonitor
+          cache-to: type=gha,mode=max,scope=atmosmonitor
 
       - name: Vulnerability scan (report only)
         uses: aquasecurity/trivy-action@0.28.0
